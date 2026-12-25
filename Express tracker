@@ -1,0 +1,97 @@
+import csv
+import json
+from dataclasses import dataclass, asdict
+from datetime import datetime
+from pathlib import Path
+from typing import List, Dict
+
+
+@dataclass
+class Expense:
+    date: str
+    category: str
+    amount: float
+    note: str = ""
+
+
+class ExpenseTracker:
+    def __init__(self, csv_path: str = "expenses.csv") -> None:
+        self.csv_path = Path(csv_path)
+        self.records: List[Expense] = []
+        self._load()
+
+    def _load(self) -> None:
+        if not self.csv_path.exists():
+            return
+        with self.csv_path.open("r", newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                try:
+                    self.records.append(
+                        Expense(
+                            date=row["date"],
+                            category=row["category"],
+                            amount=float(row["amount"]),
+                            note=row.get("note", ""),
+                        )
+                    )
+                except (KeyError, ValueError):
+                    continue
+
+    def save(self) -> None:
+        fieldnames = ["date", "category", "amount", "note"]
+        with self.csv_path.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer.writeheader()
+            for item in self.records:
+                writer.writerow(asdict(item))
+
+    def add_expense(self, category: str, amount: float, note: str = "", date: str | None = None) -> Expense:
+        if amount <= 0:
+            raise ValueError("Amount must be greater than zero.")
+        clean_category = category.strip().lower()
+        if not clean_category:
+            raise ValueError("Category cannot be empty.")
+        clean_date = date or datetime.now().strftime("%Y-%m-%d")
+        datetime.strptime(clean_date, "%Y-%m-%d")  # Validate YYYY-MM-DD
+
+        expense = Expense(date=clean_date, category=clean_category, amount=round(amount, 2), note=note.strip())
+        self.records.append(expense)
+        self.save()
+        return expense
+
+    def summary_by_category(self) -> Dict[str, float]:
+        totals: Dict[str, float] = {}
+        for item in self.records:
+            totals[item.category] = round(totals.get(item.category, 0.0) + item.amount, 2)
+        return dict(sorted(totals.items(), key=lambda x: x[1], reverse=True))
+
+    def total_spent(self) -> float:
+        return round(sum(item.amount for item in self.records), 2)
+
+    def export_report_json(self, output_path: str = "summary_report.json") -> Path:
+        report = {
+            "generated_at": datetime.now().isoformat(timespec="seconds"),
+            "total_records": len(self.records),
+            "total_spent": self.total_spent(),
+            "by_category": self.summary_by_category(),
+        }
+        out = Path(output_path)
+        out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        return out
+
+
+def demo() -> None:
+    tracker = ExpenseTracker("sample_expenses.csv")
+    tracker.add_expense("fabric", 1250.0, "Cotton roll purchase", "2026-12-20")
+    tracker.add_expense("transport", 320.5, "Market delivery", "2026-12-22")
+    tracker.add_expense("fabric", 800.0, "Thread & buttons", "2026-12-24")
+
+    print(f"Total spent: {tracker.total_spent():.2f}")
+    print("By category:", tracker.summary_by_category())
+    report_file = tracker.export_report_json("sample_report.json")
+    print(f"Report saved to: {report_file}")
+
+
+if __name__ == "__main__":
+    demo()
